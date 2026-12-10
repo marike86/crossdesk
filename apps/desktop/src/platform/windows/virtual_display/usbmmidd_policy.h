@@ -41,9 +41,13 @@ inline constexpr char kCrossDeskVirtualDisplayStatusCommand[] =
 inline constexpr char kCrossDeskVirtualDisplayPlugCommandPrefix[] =
     "virtual-display-plug:";
 inline constexpr char kCrossDeskPrivacyDisplayPlugCommand[] = "virtual-display-plug:privacy";
+inline constexpr char kCrossDeskExtendVirtualDisplayPlugCommandPrefix[] =
+    "virtual-display-plug:extend:";
 inline constexpr char kCrossDeskVirtualDisplayUnplugCommand[] =
     "virtual-display-unplug";
 inline constexpr char kCrossDeskPrivacyDisplayUnplugCommand[] = "virtual-display-unplug:privacy";
+inline constexpr char kCrossDeskExtendVirtualDisplayUnplugCommand[] =
+    "virtual-display-unplug:extend";
 
 struct VirtualDisplayMode {
   int width = 0;
@@ -126,6 +130,33 @@ inline bool ParseVirtualDisplayPlugCommand(const std::string& command,
   if (mode == nullptr) return false;
   const std::string prefix = for_privacy ? std::string(kCrossDeskPrivacyDisplayPlugCommand) + ":"
                                          : kCrossDeskVirtualDisplayPlugCommandPrefix;
+  if (command.rfind(prefix, 0) != 0) return false;
+  const std::string payload = command.substr(prefix.size());
+  const size_t separator = payload.find('x');
+  if (separator == std::string::npos || separator == 0 ||
+      separator + 1 >= payload.size()) {
+    return false;
+  }
+  char* end = nullptr;
+  const long width = std::strtol(payload.c_str(), &end, 10);
+  if (end != payload.c_str() + separator) return false;
+  const long height = std::strtol(payload.c_str() + separator + 1, &end, 10);
+  if (end == nullptr || *end != '\0') return false;
+  if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return false;
+  mode->width = static_cast<int>(width);
+  mode->height = static_cast<int>(height);
+  return true;
+}
+
+inline std::string BuildExtendVirtualDisplayPlugCommand(VirtualDisplayMode mode) {
+  return std::string(kCrossDeskExtendVirtualDisplayPlugCommandPrefix) +
+         std::to_string(mode.width) + "x" + std::to_string(mode.height);
+}
+
+inline bool ParseExtendVirtualDisplayPlugCommand(const std::string& command,
+                                                 VirtualDisplayMode* mode) {
+  if (mode == nullptr) return false;
+  const std::string prefix = kCrossDeskExtendVirtualDisplayPlugCommandPrefix;
   if (command.rfind(prefix, 0) != 0) return false;
   const std::string payload = command.substr(prefix.size());
   const size_t separator = payload.find('x');

@@ -63,6 +63,31 @@ class VirtualDisplayProvisioner {
   UsbmmiddPlug local_plug_;
 };
 
+// Manages user-requested extended usbmmidd virtual displays during a session.
+class ManualVirtualDisplayManager {
+ public:
+  ManualVirtualDisplayManager() = default;
+  ~ManualVirtualDisplayManager() { ReleaseAll(); }
+  ManualVirtualDisplayManager(const ManualVirtualDisplayManager&) = delete;
+  ManualVirtualDisplayManager& operator=(const ManualVirtualDisplayManager&) =
+      delete;
+
+  bool Available() const;
+  int Count() const;
+  int MaxCount() const { return kUsbmmiddMaxMonitors; }
+  bool Add(VirtualDisplayMode mode, std::string* error);
+  bool RemoveOne(std::string* error);
+  void ReleaseAll();
+
+ private:
+  struct Entry {
+    bool via_helper = false;
+    UsbmmiddPlug local_plug;
+  };
+  mutable std::mutex mutex_;
+  std::vector<Entry> entries_;
+};
+
 }  // namespace crossdesk
 
 #endif  // CROSSDESK_VIRTUAL_DISPLAY_PROVISIONER_H_

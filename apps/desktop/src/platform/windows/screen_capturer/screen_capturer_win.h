@@ -68,6 +68,12 @@ class ScreenCapturerWin : public ScreenCapturer {
   std::vector<DisplayInfo> GetDisplayInfoList() override;
   int GetCurrentMonitorIndex() const override;
   bool RefreshIdleDisplays(const std::function<bool(size_t)>& accept) override;
+  bool SupportsManualVirtualDisplay() const override;
+  int ManualVirtualDisplayCount() const override;
+  int MaxVirtualDisplayCount() const override;
+  bool AddVirtualDisplay(int width, int height,
+                         std::string* error = nullptr) override;
+  bool RemoveVirtualDisplay(std::string* error = nullptr) override;
   bool OwnsNativeCursor() const { return native_cursor_owned_.load(); }
   void SetNativeCursorPolicy(bool default_enabled, bool current_enabled) {
     native_cursor_default_.store(default_enabled);
@@ -216,6 +222,7 @@ class ScreenCapturerWin : public ScreenCapturer {
                                     int* width_out, int* height_out,
                                     std::string* error_out);
   void CloseSecureDesktopSharedFrame();
+  ManualVirtualDisplayManager manual_virtual_displays_;
 };
 }  // namespace crossdesk
 #endif

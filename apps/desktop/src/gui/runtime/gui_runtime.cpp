@@ -86,6 +86,7 @@ GuiRuntime::~GuiRuntime() {
   lan_.reset();
   transfers_.Shutdown();
   WaitForSessionCleanup();
+  if (virtual_display_worker_.joinable()) virtual_display_worker_.join();
   RestoreHostDisplayResolutions(true);
 }
 

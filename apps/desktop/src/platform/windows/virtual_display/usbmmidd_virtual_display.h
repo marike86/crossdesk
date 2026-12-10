@@ -93,7 +93,8 @@ struct UsbmmiddPlug {
 // activates the connected target itself and later releases any owned plug.
 bool ProvisionUsbmmiddDisplay(VirtualDisplayMode mode, int* plugged,
                               std::string* error, UsbmmiddPlug* owner = nullptr,
-                              bool for_privacy = false);
+                              bool for_privacy = false,
+                              bool allow_additional = false);
 // Unplugs up to |count| usbmmidd monitors, including connected inactive ones. A
 // monitor plugged by the user or another program is left alone.
 bool ReleaseUsbmmiddDisplays(int count, std::string* error, UsbmmiddPlug* owner = nullptr);

@@ -140,6 +140,11 @@ public:
   bool SendMouseCommand(const RemoteAction &action, int selected_display,
                         uint64_t modifier_flags = 0);
   bool SupportsDisplayWindows() const;
+  bool SupportsManualVirtualDisplay() const;
+  int ManualVirtualDisplayCount() const;
+  int MaxVirtualDisplayCount() const;
+  bool AddVirtualDisplay(int width, int height, std::string* error = nullptr);
+  bool RemoveVirtualDisplay(std::string* error = nullptr);
   int SwitchDisplay(int display_id);
   InputOutcome ResetToInitialDisplay();
 

@@ -432,6 +432,9 @@ component DisplayTabs inherits Rectangle {
     in property <int> selected;
     in property <bool> can-open;
     in property <bool> show-fullscreen-button;
+    in property <bool> supports-virtual-display;
+    in property <int> virtual-display-count;
+    in property <bool> virtual-display-busy;
     in property <string> open-tooltip;
     in property <bool> windows-titlebar;
     in property <bool> window-active: true;
@@ -444,12 +447,16 @@ component DisplayTabs inherits Rectangle {
     callback select(int);
     callback open(int);
     callback toggle-fullscreen();
+    callback add-virtual-display();
+    callback remove-virtual-display();
     background: root.windows-titlebar ? WindowsTitlebarTheme.caption-background(root.window-active) : LinuxTitlebarStyle.background;
+    private property <length> virtual-display-space: root.supports-virtual-display
+        ? (root.virtual-display-count > 0 ? 56px : 28px) : 0px;
     private property <length> fullscreen-space: root.show-fullscreen-button ? 28px : 0px;
-    preferred-width: strip.preferred-width + 12px + root.fullscreen-space;
+    preferred-width: strip.preferred-width + 12px + root.virtual-display-space + root.fullscreen-space;
     scroll := ScrollView {
         x: 6px;
-        width: max(0px, parent.width - 12px - root.fullscreen-space);
+        width: max(0px, parent.width - 12px - root.virtual-display-space - root.fullscreen-space);
         height: parent.height;
         horizontal-scrollbar-policy: as-needed;
         vertical-scrollbar-policy: always-off;
@@ -532,8 +539,62 @@ component DisplayTabs inherits Rectangle {
             }
         }
     }
-    if root.show-fullscreen-button: Rectangle {
+    if root.supports-virtual-display: Rectangle {
         x: scroll.x + min(strip.preferred-width, scroll.width) + 4px;
+        y: (root.height - self.height) / 2;
+        width: 24px; height: min(23px, root.height); border-radius: 5px;
+        background: add-vd.has-hover && !root.virtual-display-busy
+            ? (root.windows-titlebar && WindowsTitlebarTheme.high-contrast
+                ? WindowsTitlebarTheme.highlight : root.caption-text.with-alpha(0.18))
+            : transparent;
+        accessible-role: button;
+        accessible-enabled: !root.virtual-display-busy;
+        accessible-label: "Add virtual display";
+        accessible-action-default => { if !root.virtual-display-busy { root.add-virtual-display(); } }
+        Path {
+            x: 5px; y: (parent.height - self.height) / 2; width: 14px; height: 14px;
+            viewbox-width: 16; viewbox-height: 16;
+            commands: "M 8 3 L 8 13 M 3 8 L 13 8";
+            stroke: root.virtual-display-busy
+                ? root.caption-text.with-alpha(0.45)
+                : (add-vd.has-hover && root.windows-titlebar && WindowsTitlebarTheme.high-contrast
+                    ? WindowsTitlebarTheme.highlight-text : root.caption-text);
+            stroke-width: 1.6px;
+        }
+        add-vd := TouchArea {
+            mouse-cursor: root.virtual-display-busy ? default : pointer;
+            clicked => { if !root.virtual-display-busy { root.add-virtual-display(); } }
+        }
+    }
+    if root.supports-virtual-display && root.virtual-display-count > 0: Rectangle {
+        x: scroll.x + min(strip.preferred-width, scroll.width) + 32px;
+        y: (root.height - self.height) / 2;
+        width: 24px; height: min(23px, root.height); border-radius: 5px;
+        background: rm-vd.has-hover && !root.virtual-display-busy
+            ? (root.windows-titlebar && WindowsTitlebarTheme.high-contrast
+                ? WindowsTitlebarTheme.highlight : root.caption-text.with-alpha(0.18))
+            : transparent;
+        accessible-role: button;
+        accessible-enabled: !root.virtual-display-busy;
+        accessible-label: "Remove virtual display";
+        accessible-action-default => { if !root.virtual-display-busy { root.remove-virtual-display(); } }
+        Path {
+            x: 5px; y: (parent.height - self.height) / 2; width: 14px; height: 14px;
+            viewbox-width: 16; viewbox-height: 16;
+            commands: "M 3 8 L 13 8";
+            stroke: root.virtual-display-busy
+                ? root.caption-text.with-alpha(0.45)
+                : (rm-vd.has-hover && root.windows-titlebar && WindowsTitlebarTheme.high-contrast
+                    ? WindowsTitlebarTheme.highlight-text : root.caption-text);
+            stroke-width: 1.6px;
+        }
+        rm-vd := TouchArea {
+            mouse-cursor: root.virtual-display-busy ? default : pointer;
+            clicked => { if !root.virtual-display-busy { root.remove-virtual-display(); } }
+        }
+    }
+    if root.show-fullscreen-button: Rectangle {
+        x: scroll.x + min(strip.preferred-width, scroll.width) + root.virtual-display-space + 4px;
         y: (root.height - self.height) / 2;
         width: 24px; height: min(23px, root.height); border-radius: 5px;
         background: enter.has-hover ? (root.windows-titlebar && WindowsTitlebarTheme.high-contrast
@@ -582,6 +643,9 @@ component StreamTitlebar inherits Rectangle {
     in property <int> selected-display;
     in property <bool> display-windows-supported;
     in property <bool> show-fullscreen-button;
+    in property <bool> supports-virtual-display;
+    in property <int> virtual-display-count;
+    in property <bool> virtual-display-busy;
     in property <string> display-window-tooltip;
     private property <bool> draws-caption: root.custom-titlebar || root.windows-titlebar;
     private property <length> caption-controls-width: root.windows-titlebar
@@ -593,6 +657,8 @@ component StreamTitlebar inherits Rectangle {
     callback close-stream-window();
     callback activate-display-tab(int, bool);
     callback toggle-fullscreen();
+    callback add-virtual-display();
+    callback remove-virtual-display();
 
     if root.custom-titlebar: LinuxTitlebar {
         width: parent.width;
@@ -626,7 +692,12 @@ component StreamTitlebar inherits Rectangle {
         selected: root.selected-display;
         can-open: root.display-windows-supported;
         show-fullscreen-button: root.show-fullscreen-button;
+        supports-virtual-display: root.supports-virtual-display;
+        virtual-display-count: root.virtual-display-count;
+        virtual-display-busy: root.virtual-display-busy;
         toggle-fullscreen => { root.toggle-fullscreen(); }
+        add-virtual-display => { root.add-virtual-display(); }
+        remove-virtual-display => { root.remove-virtual-display(); }
         open-tooltip: root.display-window-tooltip;
         select(index) => { root.activate-display-tab(index, false); }
         open(index) => { root.activate-display-tab(index, true); }
@@ -1121,6 +1192,11 @@ export component StreamWindow inherits Window {
     }
     callback open-display-window(int);
     in property <bool> display-windows-supported;
+    in property <bool> supports-virtual-display;
+    in property <int> virtual-display-count;
+    in property <bool> virtual-display-busy;
+    callback add-virtual-display();
+    callback remove-virtual-display();
     in property <length> native-display-hint-x: -1px;
     in property <length> native-display-hint-y;
     in property <int> native-display-hint-label: -1;
@@ -1687,8 +1763,13 @@ export component StreamWindow inherits Window {
             display-full-names: root.display-full-names;
             selected-display: root.selected-display;
             display-windows-supported: root.display-windows-supported;
+            supports-virtual-display: root.supports-virtual-display;
+            virtual-display-count: root.virtual-display-count;
+            virtual-display-busy: root.virtual-display-busy;
             display-window-tooltip: root.display-window-tooltip;
             activate-display-tab(index, open) => { root.activate-display-tab(index, open); }
+            add-virtual-display => { root.add-virtual-display(); }
+            remove-virtual-display => { root.remove-virtual-display(); }
             stream-title-drag(phase, x, y) => { root.stream-title-drag(phase, x, y); }
             minimize-stream-window => { root.minimize-stream-window(); }
             toggle-maximize-stream-window => { root.toggle-maximize-stream-window(); }

@@ -45,6 +45,8 @@ enum ControlType {
   display_windows = 21,
   disconnect_lock_request = 22,
   disconnect_lock_result = 23,
+  virtual_display_command = 24,
+  virtual_display_status = 25,
 };
 
 enum class MicrophoneState { off, ready, busy, unavailable };
@@ -223,6 +225,7 @@ struct HostInfo {
   // A controller advertises this after its cursor receiver is ready.
   bool supports_cursor_image;
   bool wayland_share_ended;  // The host needs a new portal session to resume capture.
+  bool supports_virtual_display;
 };
 
 struct ServiceStatus {
@@ -252,6 +255,23 @@ struct PrivacyStatus {
   // Monotonic event counter retained across status heartbeats and recovery.
   uint32_t local_unlock_revision;
   bool physical_displays_off;
+};
+
+enum class VirtualDisplayCommandFlag { query, add, remove };
+struct VirtualDisplayCommand {
+  VirtualDisplayCommandFlag flag;
+  int width;
+  int height;
+  uint32_t request_id;
+};
+struct VirtualDisplayStatus {
+  bool supported;
+  bool busy;
+  bool ok;
+  int count;
+  int max_count;
+  uint32_t request_id;
+  char reason[128];
 };
 
 struct VideoSettings {
@@ -291,6 +311,8 @@ struct RemoteAction {
     ServiceCommand c;
     PrivacyCommand pc;
     PrivacyStatus ps;
+    VirtualDisplayCommand vdc;
+    VirtualDisplayStatus vds;
     VideoSettings vs;
     VideoCodecStatus vcs;
   };

@@ -65,6 +65,18 @@ class ScreenCapturer {
   virtual void SetCaptureFrameRate(int fps) {}
   // Name with static lifetime for the active capture backend, or empty if unknown.
   virtual const char* CaptureMethod() const { return ""; }
+  virtual bool SupportsManualVirtualDisplay() const { return false; }
+  virtual int ManualVirtualDisplayCount() const { return 0; }
+  virtual int MaxVirtualDisplayCount() const { return 0; }
+  virtual bool AddVirtualDisplay(int /*width*/, int /*height*/,
+                                 std::string* error = nullptr) {
+    if (error) *error = "unsupported";
+    return false;
+  }
+  virtual bool RemoveVirtualDisplay(std::string* error = nullptr) {
+    if (error) *error = "unsupported";
+    return false;
+  }
 };
 }  // namespace crossdesk
 #endif

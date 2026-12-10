@@ -3384,6 +3384,35 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
   };
   stream->on_toggle_privacy([send_privacy] { send_privacy(false); });
   stream->on_lock_privacy([send_privacy] { send_privacy(true); });
+  const auto send_virtual_display = [&view](VirtualDisplayCommandFlag flag) {
+    const auto& props = view.session;
+    if (!props->peer_ || props->view_only_ ||
+        props->connection_status_.load() != MiniRtcConnectionStatus::MiniRtcConnectionConnected) return;
+    RemoteAction action{};
+    action.type = ControlType::virtual_display_command;
+    {
+      std::lock_guard lock(props->virtual_display_mutex_);
+      if (!props->virtual_display_supported_ || props->virtual_display_busy_) return;
+      props->virtual_display_busy_ = true;
+      action.vdc.flag = flag;
+      action.vdc.width = 1920;
+      action.vdc.height = 1080;
+      action.vdc.request_id = ++props->virtual_display_request_id_;
+    }
+    const auto message = action.to_json();
+    if (MiniRtcSendReliableDataFrame(props->peer_, message.data(), message.size(),
+                                     props->control_data_label_.c_str()) != 0) {
+      std::lock_guard lock(props->virtual_display_mutex_);
+      props->virtual_display_busy_ = false;
+      LOG_WARN("Virtual display command send failed");
+    }
+  };
+  stream->on_add_virtual_display([send_virtual_display] {
+    send_virtual_display(VirtualDisplayCommandFlag::add);
+  });
+  stream->on_remove_virtual_display([send_virtual_display] {
+    send_virtual_display(VirtualDisplayCommandFlag::remove);
+  });
   stream->on_dismiss_privacy_unlock([&view] {
     std::lock_guard lock(view.session->privacy_status_mutex_);
     view.session->privacy_unlock_notice_ = false;
@@ -6013,6 +6042,13 @@ void GuiApplication::SyncStreamDisplayTabs(StreamView& view, bool connected) {
   const bool can_open = connected && !props->closing_ && props->display_windows_supported_ &&
                         view.tab_displays.size() > 1;
   stream->set_display_windows_supported(can_open);
+  {
+    std::lock_guard lock(props->virtual_display_mutex_);
+    stream->set_supports_virtual_display(connected && !props->closing_ &&
+                                         props->virtual_display_supported_);
+    stream->set_virtual_display_count(props->virtual_display_count_);
+    stream->set_virtual_display_busy(props->virtual_display_busy_);
+  }
 #if defined(__APPLE__)
   auto* metal = dynamic_cast<MacMetalVideoRenderer*>(view.renderer.get());
   const bool native_tabs = metal && metal->IsAttached();

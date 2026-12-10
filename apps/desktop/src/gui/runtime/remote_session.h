@@ -282,6 +282,12 @@ struct RemoteSession {
   std::vector<DisplayInfo> display_info_list_;
   std::mutex display_resolution_mutex_;
   DisplayResolutionState display_resolution_;
+  std::mutex virtual_display_mutex_;
+  bool virtual_display_supported_ = false;
+  bool virtual_display_busy_ = false;
+  int virtual_display_count_ = 0;
+  int virtual_display_max_count_ = 0;
+  uint32_t virtual_display_request_id_ = 0;
   // Cursor snapshots arrive on the transport callback thread and are applied
   // by the Slint UI thread. Keep the snapshot atomic as a unit so visibility
   // and shape cannot briefly come from different protocol messages.

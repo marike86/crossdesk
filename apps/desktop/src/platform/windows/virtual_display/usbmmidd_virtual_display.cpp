@@ -794,7 +794,8 @@ bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested,
 }
 
 bool ProvisionUsbmmiddDisplay(VirtualDisplayMode mode, int* plugged,
-                              std::string* error, UsbmmiddPlug* owner, bool for_privacy) {
+                              std::string* error, UsbmmiddPlug* owner,
+                              bool for_privacy, bool allow_additional) {
   if (plugged != nullptr) *plugged = 0;
   const UsbmmiddPackage package = LocateUsbmmiddPackage();
   if (!package.Available()) {
@@ -823,7 +824,12 @@ bool ProvisionUsbmmiddDisplay(VirtualDisplayMode mode, int* plugged,
     return false;
   }
   const int before = for_privacy ? static_cast<int>(previous->size()) : CountUsbmmiddMonitors();
-  if (before == 0 || (mode_available && before < kUsbmmiddMaxMonitors)) {
+  if (allow_additional && before >= kUsbmmiddMaxMonitors) {
+    SetError(error, "usbmmidd_max_monitors_reached");
+    return false;
+  }
+  if (before == 0 ||
+      ((allow_additional || mode_available) && before < kUsbmmiddMaxMonitors)) {
     const auto arrived = [&] {
       if (previous && !owner->added) {
         const auto connected = ConnectedUsbmmiddTargets();
@@ -845,6 +851,9 @@ bool ProvisionUsbmmiddDisplay(VirtualDisplayMode mode, int* plugged,
   }
   // The privacy guard selects the resolution when it isolates the target.
   if (for_privacy) return true;
+  if (allow_additional && ValidDisplayMode(QueryAttachedPhysicalDisplayMode())) {
+    return true;
+  }
   std::string mode_error;
   if (!ApplyUsbmmiddDisplayMode(mode, &mode_error)) {
     LOG_WARN("usbmmidd: keeping the driver default mode, error={}", mode_error);

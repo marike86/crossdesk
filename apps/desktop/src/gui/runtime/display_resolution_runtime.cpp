@@ -2,6 +2,9 @@
 
 #include <SDL3/SDL_timer.h>
 
+#include <algorithm>
+#include <cstring>
+
 #include "rd_log.h"
 
 #ifdef _WIN32
@@ -258,6 +261,101 @@ void GuiRuntime::HandleDisplayResolutionChanges() {
     if (IsAuthorizedController(id))
       SendHostInformation(id, message);
   }
+}
+
+void GuiRuntime::QueueVirtualDisplayCommand(
+    const std::string& id, const VirtualDisplayCommand& command) {
+  std::lock_guard lock(virtual_display_commands_mutex_);
+  virtual_display_commands_.push_back({id, command});
+}
+
+void GuiRuntime::HandleVirtualDisplayCommands() {
+  if (virtual_display_announce_pending_.exchange(false)) {
+    next_display_resolution_poll_ = 0;
+    const auto controllers = ConnectedControllers();
+    if (!controllers.empty()) {
+      const auto message = BuildHostInformation();
+      for (const auto& id : controllers) {
+        if (IsAuthorizedController(id)) SendHostInformation(id, message);
+      }
+    }
+  }
+  if (virtual_display_worker_busy_.load()) return;
+
+  std::pair<std::string, VirtualDisplayCommand> pending;
+  {
+    std::lock_guard lock(virtual_display_commands_mutex_);
+    if (virtual_display_commands_.empty()) return;
+    pending = std::move(virtual_display_commands_.front());
+    virtual_display_commands_.pop_front();
+  }
+
+  if (virtual_display_worker_.joinable()) virtual_display_worker_.join();
+
+  const std::string remote_id = pending.first;
+  const VirtualDisplayCommand cmd = pending.second;
+
+  auto send_status = [this, &remote_id](const VirtualDisplayStatus& status) {
+    RemoteAction reply;
+    reply.type = ControlType::virtual_display_status;
+    reply.vds = status;
+    const auto message = reply.to_json();
+    SendControllerData(remote_id, message.data(), message.size(),
+                       control_data_label_.c_str());
+  };
+
+  if (cmd.flag == VirtualDisplayCommandFlag::query) {
+    VirtualDisplayStatus status{};
+    status.supported = devices_.SupportsManualVirtualDisplay();
+    status.busy = false;
+    status.ok = true;
+    status.count = devices_.ManualVirtualDisplayCount();
+    status.max_count = devices_.MaxVirtualDisplayCount();
+    status.request_id = cmd.request_id;
+    send_status(status);
+    return;
+  }
+
+  virtual_display_worker_busy_.store(true);
+  {
+    VirtualDisplayStatus busy_status{};
+    busy_status.supported = devices_.SupportsManualVirtualDisplay();
+    busy_status.busy = true;
+    busy_status.ok = true;
+    busy_status.count = devices_.ManualVirtualDisplayCount();
+    busy_status.max_count = devices_.MaxVirtualDisplayCount();
+    busy_status.request_id = cmd.request_id;
+    send_status(busy_status);
+  }
+
+  virtual_display_worker_ = std::thread([this, remote_id, cmd]() {
+    std::string error;
+    bool ok = false;
+    if (cmd.flag == VirtualDisplayCommandFlag::add) {
+      ok = devices_.AddVirtualDisplay(cmd.width, cmd.height, &error);
+    } else if (cmd.flag == VirtualDisplayCommandFlag::remove) {
+      ok = devices_.RemoveVirtualDisplay(&error);
+    }
+    RemoteAction reply;
+    reply.type = ControlType::virtual_display_status;
+    reply.vds = {};
+    reply.vds.supported = devices_.SupportsManualVirtualDisplay();
+    reply.vds.busy = false;
+    reply.vds.ok = ok;
+    reply.vds.count = devices_.ManualVirtualDisplayCount();
+    reply.vds.max_count = devices_.MaxVirtualDisplayCount();
+    reply.vds.request_id = cmd.request_id;
+    if (!error.empty()) {
+      const size_t len = (std::min)(error.size(), sizeof(reply.vds.reason) - 1);
+      std::memcpy(reply.vds.reason, error.data(), len);
+      reply.vds.reason[len] = '\0';
+    }
+    const auto message = reply.to_json();
+    SendControllerData(remote_id, message.data(), message.size(),
+                       control_data_label_.c_str());
+    if (ok) virtual_display_announce_pending_.store(true);
+    virtual_display_worker_busy_.store(false);
+  });
 }
 
 } // namespace crossdesk

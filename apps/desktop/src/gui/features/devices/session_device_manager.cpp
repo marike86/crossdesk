@@ -804,6 +804,7 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
   // Restore the previous session's modes and apply the new controller's saved
   // selections before starting capture or allowing an early input return.
   owner_.HandleDisplayResolutionChanges();
+  owner_.HandleVirtualDisplayCommands();
 #ifdef _WIN32
   if (owner_.screen_capturer_is_started_ && !capture_stop_pending_ &&
       cursor_capture_dirty_.load(std::memory_order_relaxed)) {
@@ -1155,6 +1156,35 @@ void SessionDeviceManager::DestroyFactories() {
   screen_capturer_factory_ = nullptr;
   delete device_controller_factory_;
   device_controller_factory_ = nullptr;
+}
+
+bool SessionDeviceManager::SupportsManualVirtualDisplay() const {
+  return screen_capturer_ && screen_capturer_->SupportsManualVirtualDisplay();
+}
+
+int SessionDeviceManager::ManualVirtualDisplayCount() const {
+  return screen_capturer_ ? screen_capturer_->ManualVirtualDisplayCount() : 0;
+}
+
+int SessionDeviceManager::MaxVirtualDisplayCount() const {
+  return screen_capturer_ ? screen_capturer_->MaxVirtualDisplayCount() : 0;
+}
+
+bool SessionDeviceManager::AddVirtualDisplay(int width, int height,
+                                             std::string* error) {
+  if (!screen_capturer_) {
+    if (error) *error = "capturer_unavailable";
+    return false;
+  }
+  return screen_capturer_->AddVirtualDisplay(width, height, error);
+}
+
+bool SessionDeviceManager::RemoveVirtualDisplay(std::string* error) {
+  if (!screen_capturer_) {
+    if (error) *error = "capturer_unavailable";
+    return false;
+  }
+  return screen_capturer_->RemoveVirtualDisplay(error);
 }
 
 } // namespace crossdesk

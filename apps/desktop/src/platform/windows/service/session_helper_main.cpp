@@ -435,6 +435,7 @@ struct VirtualDisplayJobState {
   int plugged_by_helper = 0;
   int plugged_for_privacy = 0;
   crossdesk::UsbmmiddPlug privacy_plug;
+  std::vector<crossdesk::UsbmmiddPlug> extend_plugs;
   int& OwnedMonitors(bool for_privacy) {
     return for_privacy ? plugged_for_privacy : plugged_by_helper;
   }
@@ -551,7 +552,9 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
     return BuildVirtualDisplayStatusResponse(job);
   }
   const bool privacy_unplug = command == crossdesk::kCrossDeskPrivacyDisplayUnplugCommand;
-  const bool unplug = privacy_unplug || command == crossdesk::kCrossDeskVirtualDisplayUnplugCommand;
+  const bool extend_unplug = command == crossdesk::kCrossDeskExtendVirtualDisplayUnplugCommand;
+  const bool unplug = privacy_unplug || extend_unplug ||
+                      command == crossdesk::kCrossDeskVirtualDisplayUnplugCommand;
   const bool mutating =
       unplug ||
       command.rfind(crossdesk::kCrossDeskVirtualDisplayPlugCommandPrefix, 0) ==
@@ -562,6 +565,20 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
              command);
     return BuildErrorJson("virtual_display_client_not_allowed",
                           ERROR_ACCESS_DENIED);
+  }
+  if (extend_unplug) {
+    return StartVirtualDisplayJob(job, "extend-unplug", false, [job](std::string* error) {
+      crossdesk::UsbmmiddPlug plug;
+      {
+        std::lock_guard<std::mutex> lock(job->mutex);
+        if (job->extend_plugs.empty()) return true;
+        plug = job->extend_plugs.back();
+      }
+      if (!crossdesk::ReleaseUsbmmiddDisplays(1, error, &plug)) return false;
+      std::lock_guard<std::mutex> lock(job->mutex);
+      if (!job->extend_plugs.empty()) job->extend_plugs.pop_back();
+      return true;
+    });
   }
   if (unplug) {
     {
@@ -589,6 +606,19 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
     });
   }
   crossdesk::VirtualDisplayMode mode;
+  if (crossdesk::ParseExtendVirtualDisplayPlugCommand(command, &mode)) {
+    return StartVirtualDisplayJob(job, "extend-plug", false, [job, mode](std::string* error) {
+      int plugged = 0;
+      crossdesk::UsbmmiddPlug plug;
+      const bool ok = crossdesk::ProvisionUsbmmiddDisplay(
+          mode, &plugged, error, &plug, false, true);
+      if (ok && plugged > 0) {
+        std::lock_guard<std::mutex> lock(job->mutex);
+        job->extend_plugs.push_back(std::move(plug));
+      }
+      return ok;
+    });
+  }
   const bool for_privacy = command == crossdesk::kCrossDeskPrivacyDisplayPlugCommand ||
       crossdesk::ParseVirtualDisplayPlugCommand(command, &mode, true);
   if (for_privacy || crossdesk::ParseVirtualDisplayPlugCommand(command, &mode)) {

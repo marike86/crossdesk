@@ -270,6 +270,9 @@ class GuiRuntime : protected gui_detail::GuiState {
                                     PeerEventHandler* source,
                                     const DisplayResolutionChange& change);
   void HandleDisplayResolutionChanges();
+  void QueueVirtualDisplayCommand(const std::string& id,
+                                  const VirtualDisplayCommand& command);
+  void HandleVirtualDisplayCommands();
   void RestoreHostDisplayResolutions(bool force = false);
   bool ApplyHostDisplayResolution(const DisplayResolutionChange& change,
                                   std::optional<DisplayResolution> pixel_size = std::nullopt);
@@ -418,6 +421,11 @@ class GuiRuntime : protected gui_detail::GuiState {
   };
   std::mutex display_resolution_commands_mutex_;
   std::deque<PendingDisplayResolution> display_resolution_commands_;
+  std::mutex virtual_display_commands_mutex_;
+  std::deque<std::pair<std::string, VirtualDisplayCommand>> virtual_display_commands_;
+  std::thread virtual_display_worker_;
+  std::atomic<bool> virtual_display_worker_busy_{false};
+  std::atomic<bool> virtual_display_announce_pending_{false};
   struct InitialDisplayResolutions {
     std::weak_ptr<PeerEventHandler> source;
     DisplayResolutionStartup state;

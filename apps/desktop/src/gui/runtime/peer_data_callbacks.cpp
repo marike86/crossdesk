@@ -369,6 +369,25 @@ void PeerEventHandler::OnReceiveDataBuffer(
       runtime->QueueDisplayResolutionChange(remote_id, handler, remote_action.resolution_change);
     return;
   }
+  if (remote_action.type == ControlType::virtual_display_status) {
+    if (auto props = runtime->FindRemoteSession(remote_id);
+        props && source_id == props->control_data_label_ && !props->closing_ &&
+        props->connection_status_ == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+      std::lock_guard lock(props->virtual_display_mutex_);
+      props->virtual_display_supported_ = remote_action.vds.supported;
+      props->virtual_display_busy_ = remote_action.vds.busy;
+      props->virtual_display_count_ = remote_action.vds.count;
+      props->virtual_display_max_count_ = remote_action.vds.max_count;
+    }
+    return;
+  }
+  if (remote_action.type == ControlType::virtual_display_command) {
+    if (runtime->IsAuthorizedController(remote_id) &&
+        (source_id == runtime->control_data_label_ || source_id == kWebControlStream)) {
+      runtime->QueueVirtualDisplayCommand(remote_id, remote_action.vdc);
+    }
+    return;
+  }
   if (remote_action.type == ControlType::video_codec_status) {
     if (auto props = runtime->FindRemoteSession(remote_id);
         props && source_id == props->control_data_label_ &&
@@ -602,6 +621,10 @@ void PeerEventHandler::OnReceiveDataBuffer(
         props->display_windows_reported_ = remote_action.i.display_windows_reported;
         props->relative_mouse_supported_ = remote_action.i.supports_relative_mouse;
         props->precise_wheel_supported_ = remote_action.i.supports_precise_wheel;
+        {
+          std::lock_guard lock(props->virtual_display_mutex_);
+          props->virtual_display_supported_ = remote_action.i.supports_virtual_display;
+        }
         const auto platform = remote_action.i.platform;
         auto layout_mode = KeyboardLayoutMode::Physical;
         if (remote_action.i.supports_text_input) {

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <mutex>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
@@ -302,6 +303,131 @@ void VirtualDisplayProvisioner::Release() {
     LOG_WARN("Virtual display: release failed, error={}", error);
     // Keep the owner eligible to retry after a physical-monitor hotplug.
     active_.store(was_active, std::memory_order_relaxed);
+  }
+}
+
+bool ManualVirtualDisplayManager::Available() const {
+  if (LocateUsbmmiddPackage().Available()) return true;
+  const std::wstring pipe = OwnSessionHelperPipeName();
+  if (pipe.empty()) return false;
+  const HelperVirtualDisplayStatus status = QueryHelperStatus(pipe);
+  return status.ok && status.package_available;
+}
+
+int ManualVirtualDisplayManager::Count() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return static_cast<int>(entries_.size());
+}
+
+bool ManualVirtualDisplayManager::Add(VirtualDisplayMode mode,
+                                      std::string* error) {
+  std::string local_error;
+  std::string* err = error ? error : &local_error;
+  if (mode.width <= 0 || mode.height <= 0) mode = kDefaultVirtualDisplayMode;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (static_cast<int>(entries_.size()) >= kUsbmmiddMaxMonitors) {
+      *err = "usbmmidd_max_monitors_reached";
+      return false;
+    }
+  }
+
+  bool helper_reachable = false;
+  const std::wstring pipe = OwnSessionHelperPipeName();
+  if (!pipe.empty()) {
+    const HelperVirtualDisplayStatus status = QueryHelperStatus(pipe);
+    if (status.ok) {
+      helper_reachable = true;
+      if (!status.package_available) {
+        *err = "usbmmidd_package_missing";
+        return false;
+      }
+      if (status.plugged_monitors >= kUsbmmiddMaxMonitors) {
+        *err = "usbmmidd_max_monitors_reached";
+        return false;
+      }
+      Json json;
+      if (!QueryHelper(pipe, BuildExtendVirtualDisplayPlugCommand(mode),
+                       kHelperCommandTimeoutMs, &json, err)) {
+        return false;
+      }
+      const DWORD timeout =
+          status.driver_installed ? kPlugTimeoutMs : kInstallAndPlugTimeoutMs;
+      HelperVirtualDisplayStatus final_status;
+      if (!WaitForHelperJob(
+              pipe, timeout, [] { return false; }, &final_status, err)) {
+        return false;
+      }
+      std::lock_guard<std::mutex> lock(mutex_);
+      entries_.push_back({true, {}});
+      return true;
+    }
+    *err = status.error;
+  }
+
+  if (!helper_reachable) {
+    if (!HasProvisioningPrivileges()) {
+      if (err->empty()) *err = "elevation_required";
+      return false;
+    }
+    int plugged = 0;
+    UsbmmiddPlug plug;
+    if (!ProvisionUsbmmiddDisplay(mode, &plugged, err, &plug, false, true)) {
+      return false;
+    }
+    if (plugged > 0) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      entries_.push_back({false, std::move(plug)});
+    }
+    return true;
+  }
+  return false;
+}
+
+bool ManualVirtualDisplayManager::RemoveOne(std::string* error) {
+  std::string local_error;
+  std::string* err = error ? error : &local_error;
+  Entry entry;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (entries_.empty()) return true;
+    entry = std::move(entries_.back());
+  }
+
+  bool ok = false;
+  if (entry.via_helper) {
+    const std::wstring pipe = OwnSessionHelperPipeName();
+    Json json;
+    HelperVirtualDisplayStatus status;
+    ok = !pipe.empty() &&
+         QueryHelper(pipe, kCrossDeskExtendVirtualDisplayUnplugCommand,
+                     kHelperCommandTimeoutMs, &json, err) &&
+         WaitForHelperJob(
+             pipe, kUnplugTimeoutMs, [] { return false; }, &status, err);
+  } else {
+    ok = ReleaseUsbmmiddDisplays(1, err, &entry.local_plug);
+  }
+
+  if (ok) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!entries_.empty()) entries_.pop_back();
+  }
+  return ok;
+}
+
+void ManualVirtualDisplayManager::ReleaseAll() {
+  while (true) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (entries_.empty()) break;
+    }
+    std::string error;
+    if (!RemoveOne(&error)) {
+      LOG_WARN("Virtual display: failed to release manual virtual display, error={}",
+               error);
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!entries_.empty()) entries_.pop_back();
+    }
   }
 }
 

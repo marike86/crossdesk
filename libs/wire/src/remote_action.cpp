@@ -146,6 +146,7 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_file_clipboard = false;
   info.file_clipboard_version = 0;
   info.supports_cursor_image = false;
+  info.supports_virtual_display = false;
 }
 
 void CopyHostName(HostInfo& info, const std::string& host_name) {
@@ -437,6 +438,23 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
       if (action.ps.physical_displays_off)
         object["privacy_status"]["physical_displays_off"] = true;
       break;
+    case ControlType::virtual_display_command:
+      object["virtual_display_command"] = {
+          {"flag", static_cast<int>(action.vdc.flag)},
+          {"width", action.vdc.width},
+          {"height", action.vdc.height},
+          {"request_id", action.vdc.request_id}};
+      break;
+    case ControlType::virtual_display_status:
+      object["virtual_display_status"] = {
+          {"supported", action.vds.supported},
+          {"busy", action.vds.busy},
+          {"ok", action.vds.ok},
+          {"count", action.vds.count},
+          {"max_count", action.vds.max_count},
+          {"request_id", action.vds.request_id},
+          {"reason", action.vds.reason}};
+      break;
     case ControlType::host_infomation: {
       json displays = json::array();
       for (std::size_t index = 0; index < action.i.display_num; ++index) {
@@ -476,7 +494,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_chunked_clipboard_text", action.i.supports_chunked_clipboard_text},
           {"supports_file_clipboard", action.i.supports_file_clipboard},
           {"file_clipboard_version", action.i.file_clipboard_version},
-          {"supports_cursor_image", action.i.supports_cursor_image}};
+          {"supports_cursor_image", action.i.supports_cursor_image},
+          {"supports_virtual_display", action.i.supports_virtual_display}};
       if (action.lock_on_disconnect.has_value()) {
         object["host_info"]["lock_on_disconnect"] = *action.lock_on_disconnect;
         if (action.other_controllers_connected) object["host_info"]["other_controllers_connected"] = true;
@@ -818,6 +837,32 @@ bool RemoteAction::FromJson(const std::string& json_string,
             (!output.ps.supported || !output.ps.overlay_active || output.ps.remote_paused)) return false;
         break;
       }
+      case ControlType::virtual_display_command: {
+        const auto& command = object.at("virtual_display_command");
+        const int flag = command.at("flag").get<int>();
+        if (flag < 0 || flag > 2) return false;
+        output.vdc.flag = static_cast<VirtualDisplayCommandFlag>(flag);
+        output.vdc.width = command.value("width", 0);
+        output.vdc.height = command.value("height", 0);
+        output.vdc.request_id = command.value("request_id", uint32_t{0});
+        break;
+      }
+      case ControlType::virtual_display_status: {
+        const auto& status = object.at("virtual_display_status");
+        const auto reason = status.value("reason", std::string());
+        if (reason.size() >= sizeof(output.vds.reason) ||
+            reason.find('\0') != std::string::npos) {
+          return false;
+        }
+        output.vds.supported = status.value("supported", false);
+        output.vds.busy = status.value("busy", false);
+        output.vds.ok = status.value("ok", false);
+        output.vds.count = status.value("count", 0);
+        output.vds.max_count = status.value("max_count", 0);
+        output.vds.request_id = status.value("request_id", uint32_t{0});
+        std::memcpy(output.vds.reason, reason.c_str(), reason.size() + 1);
+        break;
+      }
       case ControlType::host_infomation: {
         ResetHostInfo(output.i);
         owns_host_info = true;
@@ -872,6 +917,8 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.i.supports_microphone = host_info_object.value("supports_microphone", false);
         output.i.supports_video_codec_status =
             host_info_object.value("supports_video_codec_status", false);
+        output.i.supports_virtual_display =
+            host_info_object.value("supports_virtual_display", false);
         output.i.supports_deskhub_preview =
             host_info_object.value("supports_deskhub_preview", false);
         output.i.supports_deskhub_resolution =

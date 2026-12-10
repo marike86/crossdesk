@@ -829,6 +829,7 @@ nlohmann::json GuiRuntime::BuildHostInformation(bool advertise_trust,
 #endif
   action.i.supports_high_frame_rate = ScreenCapturer::kSupportsHighFrameRate;
   action.i.supports_video_codec_status = true;
+  action.i.supports_virtual_display = devices_.SupportsManualVirtualDisplay();
   // Controller HostInfo is sent after the receive side has entered Connected.
   action.i.supports_cursor_image = advertise_trust;
   action.i.supports_text_input = devices_.SupportsTextInput();

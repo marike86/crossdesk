@@ -1105,6 +1105,7 @@ int ScreenCapturerWin::FinishStop() {
   // Finish unplugging before the next Start can probe the desktop. Machine
   // hosts retain their monitor until handoff or exit.
   if (!unattended_host_) ReleaseVirtualDisplay();
+  manual_virtual_displays_.ReleaseAll();
   return ret;
 }
 
@@ -2352,6 +2353,27 @@ int ScreenCapturerWin::SecureDesktopCaptureLoop(bool normal_backend_suspended) {
   secure_desktop_capture_active_.store(false, std::memory_order_relaxed);
   SharedSecureDesktopCursorState().SetActive(false);
   return FinishStop();
+}
+
+bool ScreenCapturerWin::SupportsManualVirtualDisplay() const {
+  return manual_virtual_displays_.Available();
+}
+
+int ScreenCapturerWin::ManualVirtualDisplayCount() const {
+  return manual_virtual_displays_.Count();
+}
+
+int ScreenCapturerWin::MaxVirtualDisplayCount() const {
+  return manual_virtual_displays_.MaxCount();
+}
+
+bool ScreenCapturerWin::AddVirtualDisplay(int width, int height,
+                                          std::string* error) {
+  return manual_virtual_displays_.Add({width, height}, error);
+}
+
+bool ScreenCapturerWin::RemoveVirtualDisplay(std::string* error) {
+  return manual_virtual_displays_.RemoveOne(error);
 }
 
 }  // namespace crossdesk
